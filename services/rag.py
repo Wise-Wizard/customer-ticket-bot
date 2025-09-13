@@ -10,7 +10,7 @@ import streamlit as st
 from models.data_models import RAGResponse, Chunk
 from services.gemini_client import GeminiClient
 from services.prompt_templates import PromptTemplates
-from services.knowledge_base import KnowledgeBaseBuilder
+# Document chunking and embedding functionality embedded in RAG service
 from utils.logging_config import get_logger
 from config import Config
 
@@ -99,8 +99,11 @@ class RAGService:
         """
         self.gemini_client = gemini_client or GeminiClient()
         self.vector_store = VectorStore()
-        self.knowledge_base_builder = KnowledgeBaseBuilder(self.gemini_client)
         self._knowledge_base_loaded = False
+        
+        # Chunking parameters
+        self.chunk_size = 1000
+        self.chunk_overlap = 200
         
         logger.info("RAG service initialized")
     
@@ -116,20 +119,35 @@ class RAGService:
             return True
         
         try:
-            logger.info("Loading knowledge base...")
+            logger.info("Loading enhanced knowledge base...")
             
-            # Build knowledge base
-            chunks = _self.knowledge_base_builder.build_knowledge_base()
+            # Use enhanced curated knowledge base instead of web scraping
+            from services.enhanced_knowledge_base import get_enhanced_knowledge_base
+            documents = get_enhanced_knowledge_base()
+            
+            if not documents:
+                logger.error("Failed to get enhanced knowledge base")
+                return False
+            
+            # Chunk documents
+            chunks = _self._chunk_documents(documents)
             
             if not chunks:
-                logger.error("Failed to build knowledge base")
+                logger.error("Failed to chunk documents")
+                return False
+            
+            # Generate embeddings
+            embedded_chunks = _self._generate_embeddings(chunks)
+            
+            if not embedded_chunks:
+                logger.error("Failed to generate embeddings")
                 return False
             
             # Add to vector store
-            _self.vector_store.add_chunks(chunks)
+            _self.vector_store.add_chunks(embedded_chunks)
             _self._knowledge_base_loaded = True
             
-            logger.info("Knowledge base loaded successfully")
+            logger.info(f"Enhanced knowledge base loaded successfully with {len(embedded_chunks)} chunks")
             return True
             
         except Exception as e:
@@ -320,6 +338,89 @@ class RAGService:
             logger.error(f"Error generating routing message: {e}")
         
         return self._default_routing_message(topic, priority)
+    
+    def _chunk_documents(self, documents: List) -> List[Chunk]:
+        """
+        Chunk documents into smaller pieces for embedding.
+        
+        Args:
+            documents: List of Document objects
+            
+        Returns:
+            List of Chunk objects
+        """
+        chunks = []
+        
+        for doc in documents:
+            # Simple text chunking by splitting on double newlines and then by size
+            content = doc.content.strip()
+            
+            # Split by paragraphs first
+            paragraphs = content.split('\n\n')
+            
+            current_chunk = ""
+            
+            for paragraph in paragraphs:
+                # If adding this paragraph would exceed chunk size, create a chunk
+                if len(current_chunk + paragraph) > self.chunk_size and current_chunk:
+                    chunk = Chunk(
+                        content=current_chunk.strip(),
+                        source_doc=doc,
+                        chunk_id=f"chunk_{len(chunks)}",
+                        embedding=None
+                    )
+                    chunks.append(chunk)
+                    
+                    # Start new chunk with overlap if needed
+                    if self.chunk_overlap > 0 and len(current_chunk) > self.chunk_overlap:
+                        current_chunk = current_chunk[-self.chunk_overlap:] + "\\n\\n" + paragraph
+                    else:
+                        current_chunk = paragraph
+                else:
+                    current_chunk = current_chunk + "\\n\\n" + paragraph if current_chunk else paragraph
+            
+            # Add the final chunk if it has content
+            if current_chunk.strip():
+                chunk = Chunk(
+                    content=current_chunk.strip(),
+                    source_doc=doc,
+                    chunk_id=f"chunk_{len(chunks)}",
+                    embedding=None
+                )
+                chunks.append(chunk)
+        
+        logger.info(f"Created {len(chunks)} chunks from {len(documents)} documents")
+        return chunks
+    
+    def _generate_embeddings(self, chunks: List[Chunk]) -> List[Chunk]:
+        """
+        Generate embeddings for chunks using Gemini.
+        
+        Args:
+            chunks: List of Chunk objects
+            
+        Returns:
+            List of Chunk objects with embeddings
+        """
+        embedded_chunks = []
+        
+        for i, chunk in enumerate(chunks):
+            try:
+                # Generate embedding for chunk content
+                embedding = self.gemini_client.generate_query_embedding(chunk.content)
+                
+                if embedding:
+                    chunk.embedding = embedding
+                    embedded_chunks.append(chunk)
+                else:
+                    logger.warning(f"Failed to generate embedding for chunk {i}")
+                    
+            except Exception as e:
+                logger.error(f"Error generating embedding for chunk {i}: {e}")
+                continue
+        
+        logger.info(f"Generated embeddings for {len(embedded_chunks)}/{len(chunks)} chunks")
+        return embedded_chunks
     
     def _default_routing_message(self, topic: str, priority: str) -> str:
         """Generate a default routing message."""

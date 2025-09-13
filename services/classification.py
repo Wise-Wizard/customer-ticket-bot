@@ -173,9 +173,19 @@ class ClassificationService:
             if data.get('sentiment') not in Config.SENTIMENT_CATEGORIES:
                 data['sentiment'] = 'Neutral'
             
-            # Validate priority
-            if data.get('priority') not in Config.PRIORITY_LEVELS:
-                data['priority'] = 'P1 (Medium)'
+            # Validate priority - handle both "P0" and "P0 (High)" formats
+            priority = data.get('priority', 'P1 (Medium)')
+            if priority not in Config.PRIORITY_LEVELS:
+                # Try to map short form to full form
+                priority_mapping = {
+                    'P0': 'P0 (High)',
+                    'P1': 'P1 (Medium)', 
+                    'P2': 'P2 (Low)',
+                    'High': 'P0 (High)',
+                    'Medium': 'P1 (Medium)',
+                    'Low': 'P2 (Low)'
+                }
+                data['priority'] = priority_mapping.get(priority, 'P1 (Medium)')
             
             return data
             

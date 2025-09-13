@@ -26,6 +26,8 @@ class PromptTemplates:
         prompt = f"""
 You are an expert customer support ticket classifier for Atlan, a data catalog and governance platform.
 
+CRITICAL: Pay special attention to priority classification. Many tickets are being incorrectly classified as P1 when they should be P0 or P2.
+
 Analyze the following customer support ticket and provide a detailed classification:
 
 TICKET:
@@ -56,13 +58,33 @@ Sentiment indicators:
 - Curious: Learning-oriented, exploring features, interested in understanding
 - Neutral: Professional, factual, no strong emotions
 
-3. PRIORITY (select one):
+3. PRIORITY (select one - BE DECISIVE):
 Available priorities: {priorities}
 
-Priority indicators:
-- P0 (High): Urgent, critical, production issues, team blocked, tight deadlines
-- P1 (Medium): Important but not critical, standard business priority
-- P2 (Low): General questions, nice-to-have, exploratory
+Priority classification rules (APPLY STRICTLY):
+- P0 (High): Use when ANY of these apply:
+  * Words like "urgent", "critical", "ASAP", "immediately", "emergency"
+  * Production systems down, broken, or blocking users
+  * Business-critical deadlines mentioned
+  * Team completely blocked from working
+  * Customer explicitly requests escalation
+  
+- P1 (Medium): Use when:
+  * Standard business request without urgency indicators
+  * Important but can wait a day or two
+  * No production impact mentioned
+  * Professional tone without distress signals
+  
+- P2 (Low): Use when:
+  * General questions or learning requests
+  * Exploratory "wondering", "curious", "nice-to-have"
+  * No timeline pressure indicated
+  * Casual or educational inquiries
+  
+EXAMPLES:
+- "URGENT: Production API down!" → P0 (High)
+- "We need to set up connector for next week's project" → P1 (Medium)  
+- "Just wondering what features are available" → P2 (Low)
 
 4. REASONING: Provide a brief explanation of your classification decisions.
 
@@ -78,6 +100,11 @@ RESPONSE FORMAT (JSON only):
         "priority": 0.85
     }}
 }}
+
+IMPORTANT: 
+- If you see urgency words (urgent, critical, ASAP, production down, blocked), use P0
+- If it's just a casual question or curiosity, use P2  
+- Only use P1 for standard business requests
 
 Respond ONLY with valid JSON. Do not include any other text.
 """
@@ -110,22 +137,24 @@ RELEVANT DOCUMENTATION:
 {context_text}
 
 INSTRUCTIONS:
-1. Provide a helpful, accurate answer based ONLY on the provided documentation
-2. If the documentation doesn't fully address the question, acknowledge this limitation
-3. Be specific and actionable in your response
-4. Use a professional, friendly tone
-5. Structure your response clearly with headings or bullet points when helpful
+1. Provide a helpful, detailed, and actionable answer based on the documentation
+2. Give specific step-by-step instructions when applicable
+3. Include relevant details like required permissions, configuration steps, or code examples
+4. Be comprehensive but concise - aim for a complete solution
+5. Use a professional, helpful tone
+6. Structure your response with clear headings and bullet points
 
-IMPORTANT CONSTRAINTS:
-- Only use information from the provided documentation chunks
-- Do not make up or infer information not explicitly stated
-- If you cannot answer based on the provided context, clearly state this
-- Always be honest about limitations in the available information
+IMPORTANT: 
+- Extract ALL relevant information from the documentation chunks
+- Combine information from multiple chunks if they relate to the question
+- Provide specific steps, requirements, and examples when available
+- If documentation mentions prerequisites, permissions, or setup steps, include them
+- Focus on being maximally helpful rather than overly cautious
 
 Please provide your response in the following format:
 
 RESPONSE:
-[Your detailed answer here]
+[Your detailed, actionable answer here - include specific steps, requirements, and examples from the documentation]
 
 SOURCES_USED:
 - [List the chunk numbers you referenced, e.g., "CHUNK 1", "CHUNK 3"]
